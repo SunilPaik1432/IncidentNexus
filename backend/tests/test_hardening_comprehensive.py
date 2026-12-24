@@ -680,4 +680,3 @@ async def test_all_four_severities_create_and_compute_sla(client: AsyncClient, s
     )
     assert r.status_code == 201
     assert r.json()["ack_deadline"] < r.json()["resolve_deadline"]
-
