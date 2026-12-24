@@ -2,11 +2,14 @@
 
 All notable changes to IncidentNexus are documented in this file.
 
+## [1.1.0] - 2026-12-24
+### Added & Hardened
+- **Real-Time Event Sequencing & Recovery:** Monotonic `seq` + 500-event ring buffer in `WebSocketManager`, `?since_seq=` / `sync` recovery in `/ws/incidents`, and frontend deduplication/resync in `useIncidentSocket.ts`.
+- **Atomic SLA & Outbox Processing:** Conditional SQL flag claiming in `sla_service.py` (prevents duplicate SLA notifications) and atomic outbox job claiming (`processing` + `claimed_at`, stale reclaim, `dead_letter` status) in `notification_service.py`.
+- **API & Webhook Hardening:** Sliding-window rate limiting (`429` + `Retry-After`), `256 KB` webhook payload size guard (`413`), and sensitive-field log redaction (`logging.py`).
+- **Database Indexes & Operational Metrics:** Migration `002_hardening_indexes_and_outbox.py` adding 5 composite/deadline indexes, plus `/health/metrics` endpoint.
+- **CI & Hardening Verification:** GitHub Actions CI (`.github/workflows/ci.yml`), 60 automated tests (94% backend coverage), 200-client stress benchmark, and failure-injection tests.
+
 ## [1.0.0] - 2026-12-24
 ### Added
-- **Core SOC Platform:** FastAPI + PostgreSQL 16 + React TypeScript + WebSocket + Mailpit architecture.
-- **Status-Wise Kanban Board:** Responsive 6-column lifecycle Kanban (`open`, `acknowledged`, `investigating`, `mitigated`, `resolved`, `closed`) with Kanban/List toggle, client/severity/status/search filters, quick status transitions, and mobile layout.
-- **Incident Lifecycle & Security:** Manual creation and HMAC-SHA256 authenticated, idempotent webhook ingestion (`POST /api/v1/webhooks/incidents`), atomic optimistic concurrency (`version` -> `409 Conflict`), and RBAC (`admin`, `analyst`, `viewer`).
-- **Persistent SLA Engine & Outbox:** Configurable Ack & Resolve deadlines per severity, persistent near-breach warnings (`75%` elapsed) and breaches surviving restarts, and transactional notification outbox delivering in-app WebSocket alerts and Mailpit SMTP emails with retry backoff.
-- **Timeline, Attachments, Metrics & Reports:** Attributed immutable timeline, analyst notes, validated file uploads/downloads, MTTA/MTTR dashboard, and `@media print` Post-Incident Reports.
-- **Deployment & Tooling:** Localhost-bound Docker Compose (default frontend port `8090`), `.dockerignore` files, `scripts/preflight_ports.py`, and `scripts/send_webhook.py`.
+- Initial production release with FastAPI, PostgreSQL 16, React TypeScript 6-column status Kanban, WebSocket presence, persistent SLAs, Mailpit outbox, printable reports, MTTA/MTTR metrics, and Docker Compose.

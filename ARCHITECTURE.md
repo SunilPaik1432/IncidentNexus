@@ -1,31 +1,21 @@
-# IncidentNexus — Architecture
+# IncidentNexus — Architecture (v1.1.0)
 
 ## 1. System Topology
 ```
-[Browser A / B] --HTTP/WS--> [Nginx Frontend (:8080)]
+[Browser A / B] --HTTP/WS--> [Nginx Frontend (:8090)]
                                  |-- /api/* --> [FastAPI Backend (:8000)]
-                                 |-- /ws/*  --> [FastAPI WebSocket Hub]
+                                 |-- /ws/*  --> [FastAPI WebSocket Hub (seq + ring buffer)]
                                                      |
                        +-----------------------------+-----------------------------+
                        |                                                           |
                        v                                                           v
-              [PostgreSQL 16 (:5432)]                                     [Mailpit (:1025 / :8025)]
+              [PostgreSQL 16 (internal :5432)]                           [Mailpit (internal :1025 / :8025)]
        (Incidents, Timeline, Outbox, Receipts)                        (Email Delivery & Inspection)
 ```
 
-## 2. Backend Modular Design (`backend/app/`)
-- **`core/`**: Environment-driven `Settings`, `structlog` JSON logging with `X-Request-ID`, async SQLAlchemy 2.0 engine, `bcrypt` + PyJWT + HMAC-SHA256 helpers.
-- **`models/entities.py`**: Relational schema (`User`, `Client`, `SLAPolicy`, `Incident`, `TimelineEvent`, `Attachment`, `NotificationOutbox`, `WebhookReceipt`).
-- **`services/`**:
-  - `incident_service.py`: Transactional incident creation/updates, optimistic concurrency (`version` check -> `409 Conflict`), webhook idempotency (`WebhookReceipt`), and attributed timeline writes.
-  - `sla_service.py`: Persistent SLA deadlines (`ack_deadline`, `resolve_deadline`), near-breach (`>=75%` elapsed) and breach flags evaluated by background worker.
-  - `notification_service.py`: Transactional outbox (`in_app` + `email`) with exponential backoff retries.
-  - `attachment_service.py`: Extension/MIME allowlist, size limit (10 MB), SHA-256 checksum, UUID disk storage.
-  - `metrics_service.py`: MTTA, MTTR, SLA compliance %, and severity breakdown.
-  - `ws_manager.py`: Room-aware WebSocket hub (`board`, `incident:<id>`) tracking live viewer presence.
-- **`workers/runner.py`**: Asyncio background loops for SLA evaluation and outbox delivery, safely surviving container restarts because all state is persisted in PostgreSQL.
-
-## 3. Frontend Design (`frontend/src/`)
-- **Auth & RBAC (`context/AuthContext.tsx`)**: Persists JWT, exposes `canEdit` / `isAdmin` flags.
-- **Resilient WebSocket (`hooks/useIncidentSocket.ts`)**: Exponential backoff reconnect (`1s` to `15s`), 25s heartbeat ping, room switching, and automatic state resync on reconnect.
-- **Views**: `BoardPage`, `IncidentDetailPage`, `ReportPage` (`@media print` layout), `MetricsPage`.
+## 2. Reliability & Hardening Design (v1.1.0)
+- **WebSocket Sequenced Recovery (`ws_manager.py`, `ws.py`, `useIncidentSocket.ts`):** Every broadcast carries a monotonic `seq` and `event_id` stored in a 500-event ring buffer. Reconnecting clients pass `?since_seq=<n>` (or `sync` on heartbeat drift) to replay missed events, deduplicate `seq <= lastSeq`, or trigger a full REST resync if `resync_required` is returned.
+- **Atomic SLA Engine (`sla_service.py`):** Near-breach (`>=75%` elapsed) and breach transitions execute atomic conditional SQL `UPDATE ... WHERE flag IS FALSE` statements before inserting `TimelineEvent` or `NotificationOutbox` rows, preventing duplicate notifications.
+- **Atomic Outbox & Dead-Lettering (`notification_service.py`):** Workers claim due `pending` jobs atomically (`status='processing'`, `claimed_at`), reclaim stale `processing` rows after `120s`, retry with bounded exponential backoff, and transition exhausted rows (`attempts >= 5`) to `dead_letter`.
+- **Indexed Queries (`002_hardening_indexes_and_outbox.py`):** Composite indexes on `(status, severity)`, `(client_id, created_at)`, `(status, created_at)`, `(owner_id, status)`, `(ack_deadline)`, `(resolve_deadline)`, and `(recipient_user_id, channel, created_at)`.
+- **Observability (`logging.py`, `health.py`):** Structured JSON logs with `X-Request-ID` correlation, sensitive-key scrubbing, `/health`, `/health/ready`, and `/health/metrics`.

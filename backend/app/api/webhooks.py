@@ -3,8 +3,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.logging import get_logger
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import verify_webhook_signature
 from app.schemas.incident import IncidentOut, WebhookIncidentCreate, WebhookResponse
 from app.services.incident_service import BadRequestError, create_incident_from_webhook
@@ -22,7 +24,14 @@ async def ingest_incident_webhook(
     x_webhook_timestamp: str | None = Header(default=None, alias="X-Webhook-Timestamp"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
+    settings = get_settings()
+    enforce_rate_limit(request, "webhook", settings.RATE_LIMIT_WEBHOOK_PER_MIN)
     raw_body = await request.body()
+    if len(raw_body) > settings.MAX_WEBHOOK_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Webhook payload exceeds {settings.MAX_WEBHOOK_BYTES} bytes",
+        )
     valid, reason = verify_webhook_signature(x_webhook_signature, x_webhook_timestamp, raw_body)
     if not valid:
         logger.warning("webhook_rejected", reason=reason, client_ip=request.client.host if request.client else None)

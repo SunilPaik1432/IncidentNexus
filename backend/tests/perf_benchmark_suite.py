@@ -64,7 +64,7 @@ async def main() -> None:
         r.raise_for_status()
         token = r.json()["access_token"]
 
-    for tier in (10, 50, 100):
+    for tier in (10, 50, 100, 200):
         res = await run_tier(tier, token)
         print(
             f"[PERF c={res['concurrency']:3d}] total={res['total_s']}s rps={res['rps']} "

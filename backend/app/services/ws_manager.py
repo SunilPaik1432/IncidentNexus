@@ -1,4 +1,6 @@
 import asyncio
+import uuid
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Optional
 from fastapi import WebSocket
@@ -18,11 +20,45 @@ class ConnectedClient:
 
 
 class WebSocketManager:
-    """Manages active WebSocket connections, rooms, and live viewer presence."""
+    """Manages active WebSocket connections, presence, and sequenced event recovery."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_event_history: int = 500) -> None:
         self._clients: dict[str, ConnectedClient] = {}
         self._lock = asyncio.Lock()
+        self._seq: int = 0
+        self._event_log: deque[dict[str, Any]] = deque(maxlen=max_event_history)
+
+    @property
+    def current_seq(self) -> int:
+        return self._seq
+
+    @property
+    def active_connections(self) -> int:
+        return len(self._clients)
+
+    def _next_event(self, payload: dict[str, Any], record_history: bool = True) -> dict[str, Any]:
+        self._seq += 1
+        enriched = {
+            **payload,
+            "seq": self._seq,
+            "event_id": uuid.uuid4().hex[:12],
+        }
+        if record_history:
+            self._event_log.append(enriched)
+        return enriched
+
+    def get_events_since(self, since_seq: int) -> tuple[list[dict[str, Any]], bool, int]:
+        """Return (missed_events, resync_required, current_seq)."""
+        if since_seq < 0:
+            return [], True, self._seq
+        if not self._event_log:
+            resync = since_seq < self._seq
+            return [], resync, self._seq
+        oldest_seq = self._event_log[0]["seq"]
+        if since_seq < oldest_seq - 1:
+            return [], True, self._seq
+        missed = [evt for evt in self._event_log if evt["seq"] > since_seq]
+        return missed, False, self._seq
 
     async def connect(
         self,
@@ -99,18 +135,20 @@ class WebSocketManager:
         await self._send_batch(targets, payload)
 
     async def broadcast_all(self, payload: dict[str, Any]) -> None:
+        enriched = self._next_event(payload, record_history=True)
         async with self._lock:
             targets = [(cid, c.websocket) for cid, c in self._clients.items()]
-        await self._send_batch(targets, payload)
+        await self._send_batch(targets, enriched)
 
     async def send_to_user(self, user_id: str, payload: dict[str, Any]) -> None:
+        enriched = self._next_event(payload, record_history=False)
         async with self._lock:
             targets = [
                 (cid, c.websocket)
                 for cid, c in self._clients.items()
                 if c.user_id == user_id
             ]
-        await self._send_batch(targets, payload)
+        await self._send_batch(targets, enriched)
 
     async def _send_batch(self, targets: list[tuple[str, WebSocket]], payload: dict[str, Any]) -> None:
         dead: list[str] = []

@@ -63,6 +63,10 @@ class Incident(Base):
     __table_args__ = (
         Index("ix_incidents_status_severity", "status", "severity"),
         Index("ix_incidents_client_created", "client_id", "created_at"),
+        Index("ix_incidents_status_created", "status", "created_at"),
+        Index("ix_incidents_owner_status", "owner_id", "status"),
+        Index("ix_incidents_ack_deadline", "ack_deadline"),
+        Index("ix_incidents_resolve_deadline", "resolve_deadline"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
@@ -150,6 +154,7 @@ class NotificationOutbox(Base):
     __tablename__ = "notification_outbox"
     __table_args__ = (
         Index("ix_outbox_status_retry", "status", "next_retry_at"),
+        Index("ix_outbox_recipient_channel_created", "recipient_user_id", "channel", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
@@ -162,10 +167,11 @@ class NotificationOutbox(Base):
     event_type: Mapped[str] = mapped_column(String(40), nullable=False)  # assignment, sla_near_breach, sla_breach
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")  # pending, sent, failed
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")  # pending, processing, sent, dead_letter
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     next_retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

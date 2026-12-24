@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     APP_NAME: str = "IncidentNexus"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "1.1.0"
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
 
@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 480
     WEBHOOK_SECRET: str = "dev-webhook-secret-change-in-prod"
     WEBHOOK_MAX_SKEW_SECONDS: int = 300
+    MAX_WEBHOOK_BYTES: int = 262144  # 256 KB
+
+    # Rate Limiting
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_LOGIN_PER_MIN: int = 60
+    RATE_LIMIT_WEBHOOK_PER_MIN: int = 120
 
     # CORS
     CORS_ORIGINS: str = "http://localhost:8090,http://127.0.0.1:8090,http://localhost:5173,http://localhost:3000"

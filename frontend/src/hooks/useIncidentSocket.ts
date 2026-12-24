@@ -7,7 +7,7 @@ export type WsStatus = "connecting" | "connected" | "reconnecting" | "disconnect
 interface UseIncidentSocketOptions {
   room: string;
   enabled: boolean;
-  onIncidentEvent?: (event: { type: string; incident_id?: string }) => void;
+  onIncidentEvent?: (event: { type: string; incident_id?: string; seq?: number }) => void;
   onNotification?: () => void;
 }
 
@@ -21,6 +21,7 @@ export function useIncidentSocket({
   const [viewers, setViewers] = useState<ViewerPresence[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const retryRef = useRef<number>(0);
+  const lastSeqRef = useRef<number>(0);
   const roomRef = useRef<string>(room);
   const onIncidentRef = useRef(onIncidentEvent);
   const onNotifRef = useRef(onNotification);
@@ -39,13 +40,29 @@ export function useIncidentSocket({
     let reconnectTimer: number | undefined;
     let pingTimer: number | undefined;
 
+    const handleOrderedEvent = (data: { type: string; incident_id?: string; seq?: number }) => {
+      if (typeof data.seq === "number") {
+        if (data.seq <= lastSeqRef.current) {
+          return;
+        }
+        lastSeqRef.current = data.seq;
+      }
+      if (data.type === "incident.created" || data.type === "incident.updated") {
+        onIncidentRef.current?.(data);
+      } else if (data.type === "notification.created") {
+        onNotifRef.current?.();
+      }
+    };
+
     const connect = () => {
       const token = getStoredToken();
       if (!token || cancelled) return;
 
-      setStatus(retryRef.current > 0 ? "reconnecting" : "connecting");
+      const isReconnect = retryRef.current > 0;
+      setStatus(isReconnect ? "reconnecting" : "connecting");
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const url = `${proto}//${window.location.host}/ws/incidents?token=${encodeURIComponent(token)}&room=${encodeURIComponent(roomRef.current)}`;
+      const sinceParam = isReconnect && lastSeqRef.current > 0 ? `&since_seq=${lastSeqRef.current}` : "";
+      const url = `${proto}//${window.location.host}/ws/incidents?token=${encodeURIComponent(token)}&room=${encodeURIComponent(roomRef.current)}${sinceParam}`;
 
       const ws = new WebSocket(url);
       wsRef.current = ws;
@@ -55,7 +72,7 @@ export function useIncidentSocket({
         const wasReconnect = retryRef.current > 0;
         retryRef.current = 0;
         setStatus("connected");
-        if (wasReconnect) {
+        if (wasReconnect && lastSeqRef.current === 0) {
           onIncidentRef.current?.({ type: "ws.reconnected" });
         }
         pingTimer = window.setInterval(() => {
@@ -70,10 +87,24 @@ export function useIncidentSocket({
           const data = JSON.parse(evt.data);
           if (data.type === "presence.update" && Array.isArray(data.viewers)) {
             setViewers(data.viewers);
-          } else if (data.type === "incident.created" || data.type === "incident.updated") {
-            onIncidentRef.current?.(data);
-          } else if (data.type === "notification.created") {
-            onNotifRef.current?.();
+          } else if (data.type === "sync.response") {
+            if (Array.isArray(data.events)) {
+              for (const missed of data.events) {
+                handleOrderedEvent(missed);
+              }
+            }
+            if (data.resync_required) {
+              onIncidentRef.current?.({ type: "ws.reconnected" });
+            }
+            if (typeof data.current_seq === "number" && data.current_seq > lastSeqRef.current) {
+              lastSeqRef.current = data.current_seq;
+            }
+          } else if (data.type === "pong" && typeof data.current_seq === "number") {
+            if (data.current_seq > lastSeqRef.current) {
+              ws.send(JSON.stringify({ type: "sync", since_seq: lastSeqRef.current }));
+            }
+          } else {
+            handleOrderedEvent(data);
           }
         } catch {
           // ignore malformed messages

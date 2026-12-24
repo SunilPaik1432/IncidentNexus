@@ -70,7 +70,24 @@ All settings are environment-driven (see `.env.example`):
 ## Troubleshoot
 - **Port conflict (`8090`, `8000`, `8025`):** Run `python scripts/preflight_ports.py` and set e.g. `FRONTEND_PORT=8091` in `.env`.
 - **Windows CRLF on `entrypoint.sh`:** `backend/Dockerfile` automatically strips `\r` during image build.
-- **Inspect backend logs:** `docker compose logs -f backend`
+- **Inspect backend logs / ops metrics:** `docker compose logs -f backend` and `curl http://127.0.0.1:8090/health/metrics`
+
+## Reproducible Test Commands
+- **Backend Unit & Integration Tests with Coverage (Windows):**
+  ```powershell
+  cd backend
+  python -m venv .venv
+  .venv\Scripts\python.exe -m pip install -r requirements-test.txt
+  .venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing
+  ```
+- **Frontend TypeCheck & Production Build:**
+  ```bash
+  cd frontend && npm ci && npm run build
+  ```
+- **Playwright Two-Browser E2E (against running Docker stack):**
+  ```powershell
+  backend\.venv\Scripts\python.exe backend\tests\e2e_playwright_suite.py
+  ```
 
 ## Shutdown & Uninstall
 - **Non-destructive stop (preserves database & uploaded attachments):**

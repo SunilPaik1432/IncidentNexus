@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_roles
+from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.entities import User
 from app.schemas.auth import LoginRequest, TokenResponse, UserCreateRequest, UserSummary
@@ -12,7 +14,8 @@ router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
+async def login(request: Request, payload: LoginRequest, db: AsyncSession = Depends(get_db)):
+    enforce_rate_limit(request, "login", get_settings().RATE_LIMIT_LOGIN_PER_MIN)
     user = (await db.execute(select(User).where(User.email == payload.email.lower()))).scalar_one_or_none()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")

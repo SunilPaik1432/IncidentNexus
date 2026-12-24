@@ -12,3 +12,7 @@ uploads/
 *.zip
 
 *.tsbuildinfo
+
+.coverage
+.coverage.*
+htmlcov/
