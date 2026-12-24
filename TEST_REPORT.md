@@ -3,10 +3,12 @@
 **Date:** 2026-12-24
 **Environment:** Windows 11, Docker Compose (PostgreSQL 16-alpine, Mailpit v1.21, Python 3.12-slim backend, Node 20 / Nginx 1.27 frontend), Host Python 3.14.10, Node v26.15.0
 
-## 1. Backend Automated Suite & Coverage (`pytest --cov=app`)
-**Command:** `cd backend; .venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing -q`
-**Result:** **44 passed, 0 failed** (`58.17s`)
-**Total Backend Coverage:** **94%** (`1430` statements, `81` missed) — critical paths `auth.py` 97%, `deps.py` 97%, `incidents.py` 97%, `webhooks.py` 100%, `security.py` 95%, `rate_limit.py` 94%, `sla_service.py` 97%, `notification_service.py` 93%, `attachment_service.py` 95%, `metrics_service.py` 96%.
+## 1. Backend Automated Suite & Coverage (Clean Linux Python 3.12.16)
+**Command:** `python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=90` (with [backend/.coveragerc](file:///d:/Sunil-Resume-Projects/IncidentNexus/backend/.coveragerc): `concurrency = greenlet, thread`)  
+**Result:** **46 passed, 0 failed**  
+**Total Backend Coverage (Linux Python 3.12.16):** **95.29%** (`1509` statements, `71` missed) — `auth.py` 97%, `clients.py` 100%, `deps.py` 97%, `health.py` 100%, `incidents.py` 97%, `notifications.py` 100%, `webhooks.py` 100%, `ws.py` 90%, `security.py` 95%, `rate_limit.py` 94%, `sla_service.py` 97%, `incident_service.py` 91%, `attachment_service.py` 95%, `metrics_service.py` 96%, `notification_service.py` 93%, `workers/runner.py` 89%.
+
+*Root cause of prior CI 78.66% vs local 94% discrepancy:* `sqlalchemy[asyncio]` uses `greenlet` (`greenlet_spawn`) for async DB I/O. Without `concurrency = greenlet, thread` in `.coveragerc`, `coverage.py` on Python 3.12 did not trace coroutine bodies executed across greenlet switches (`incident_service.py` 18%, `attachment_service.py` 42%). Adding `backend/.coveragerc` resolved tracing without excluding any application files.
 
 ## 2. Isolated PostgreSQL 16 Integration & Reliability Suite
 **Command:** `docker exec -e PYTHONPATH=/app incidentnexus-backend-1 python /tmp/pg_integration_suite.py` (isolated `incidentnexus_test` DB, dropped on teardown)
@@ -26,4 +28,4 @@
 **Command:** `cd frontend; npm.cmd run build`
 **Result:** **PASSED** (`tsc -b && vite build`, 1,592 modules, 0 errors).
 
-*Total Automated Tests Across Suites: **60 passed, 0 failed** (44 pytest + 6 PostgreSQL integration + 10 Playwright E2E).*
+*Total Automated Tests Across Suites: **62 passed, 0 failed** (46 pytest + 6 PostgreSQL integration + 10 Playwright E2E).*

@@ -73,21 +73,26 @@ All settings are environment-driven (see `.env.example`):
 - **Inspect backend logs / ops metrics:** `docker compose logs -f backend` and `curl http://127.0.0.1:8090/health/metrics`
 
 ## Reproducible Test Commands
-- **Backend Unit & Integration Tests with Coverage (Windows):**
-  ```powershell
+- **Backend Unit & Integration Tests with Coverage (Linux / GitHub Actions CI):**
+  ```bash
   cd backend
-  python -m venv .venv
-  .venv\Scripts\python.exe -m pip install -r requirements-test.txt
-  .venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing
+  pip install -r requirements.txt -r requirements-test.txt
+  python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=90
+  ```
+- **Isolated PostgreSQL 16 Integration Suite (against running Docker Compose):**
+  ```bash
+  docker compose exec -T backend sh -c "PYTHONPATH=/app python -" < backend/tests/pg_integration_suite.py
   ```
 - **Frontend TypeCheck & Production Build:**
   ```bash
   cd frontend && npm ci && npm run build
   ```
-- **Playwright Two-Browser E2E (against running Docker stack):**
+- **Playwright Two-Browser E2E (against running Docker stack at `127.0.0.1:8090`):**
   ```powershell
   backend\.venv\Scripts\python.exe backend\tests\e2e_playwright_suite.py
   ```
+
+*Note on installation timing:* Isolated Docker Compose startup with cached base layers completed in `108.46s`; cold uncached builds depend on `pip`/`npm` download speed (target `< 15 minutes`).
 
 ## Shutdown & Uninstall
 - **Non-destructive stop (preserves database & uploaded attachments):**

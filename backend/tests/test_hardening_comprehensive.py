@@ -680,3 +680,60 @@ async def test_all_four_severities_create_and_compute_sla(client: AsyncClient, s
     )
     assert r.status_code == 201
     assert r.json()["ack_deadline"] < r.json()["resolve_deadline"]
+
+
+@pytest.mark.asyncio
+async def test_ws_sync_message_and_inactive_user_rejected(app_instance):
+    factory = get_session_factory()
+    async with factory() as db:
+        u = (await db.execute(select(User).where(User.email == "viewer@incidentnexus.dev"))).scalar_one()
+        u.is_active = False
+        await db.commit()
+        inactive_token = create_access_token(u.id, u.role, u.email, u.full_name)
+
+    with TestClient(app_instance) as sync_client:
+        with pytest.raises(Exception):
+            with sync_client.websocket_connect(f"/ws/incidents?token={inactive_token}"):
+                pass
+
+        token = sync_client.post(
+            "/api/v1/auth/login",
+            json={"email": "analyst@incidentnexus.dev", "password": "Analyst123!"},
+        ).json()["access_token"]
+
+        with sync_client.websocket_connect(f"/ws/incidents?token={token}&room=board") as ws:
+            _ = ws.receive_json()
+            ws.send_json({"type": "sync", "since_seq": 0})
+            sync_msg = ws.receive_json()
+            assert sync_msg["type"] == "sync.response"
+
+
+@pytest.mark.asyncio
+async def test_create_incident_invalid_owner_400_and_worker_error_resilience(app_instance, client: AsyncClient):
+    import asyncio
+    from app.workers.runner import outbox_worker_loop, sla_worker_loop
+
+    token = await get_token(client, "analyst@incidentnexus.dev", "Analyst123!")
+    headers = {"Authorization": f"Bearer {token}"}
+    clients = (await client.get("/api/v1/clients", headers=headers)).json()
+
+    r_bad_owner = await client.post(
+        "/api/v1/incidents",
+        headers=headers,
+        json={"title": "Bad Owner", "client_id": clients[0]["id"], "severity": "P3", "owner_id": "missing-owner"},
+    )
+    assert r_bad_owner.status_code == 400
+
+    stop_evt = asyncio.Event()
+    with patch("app.workers.runner.evaluate_sla_states", side_effect=RuntimeError("transient")):
+        t1 = asyncio.create_task(sla_worker_loop(stop_evt))
+        await asyncio.sleep(0.05)
+        stop_evt.set()
+        await t1
+
+    stop_evt2 = asyncio.Event()
+    with patch("app.workers.runner.process_outbox_batch", side_effect=RuntimeError("transient")):
+        t2 = asyncio.create_task(outbox_worker_loop(stop_evt2))
+        await asyncio.sleep(0.05)
+        stop_evt2.set()
+        await t2

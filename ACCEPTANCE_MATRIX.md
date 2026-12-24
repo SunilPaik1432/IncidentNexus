@@ -15,5 +15,5 @@
 | AC-11 | MTTA & MTTR metrics accuracy | `pytest` + `e2e_playwright_suite.py` (`E2E-08`) | Exact math + UI rendered | Verified |
 | AC-12 | Login, RBAC (`admin`, `analyst`, `viewer`) enforced | `pg_integration_suite.py` + `e2e_playwright_suite.py` | `401` / `403` enforced | Verified |
 | AC-13 | Concurrent optimistic concurrency (`version` conflict) | `pg_integration_suite.py` (`PG-02`) | `200 OK` + `409 Conflict` | Verified |
-| AC-14 | Docker Compose clean install <= 15 min & v1.1.0 ZIP verification | Isolated Compose verification from `v1.1.0` ZIP | `108.46s` (cached) < 15 min | Verified |
-| AC-15 | 60+ tests, >= 90% coverage, 200-client stress, CI & docs | `pytest --cov` (44, 94%) + PG (6) + E2E (10) | 60 tests, 94% cov, 0 errs | Verified |
+| AC-14 | Docker Compose clean install <= 15 min & v1.1.0 ZIP verification | Isolated Compose verification from `v1.1.0` ZIP | `108.46s` (cached layers; cold depends on network) < 15 min | Verified |
+| AC-15 | 60+ tests, >= 90% coverage, 200-client stress, CI & docs | `pytest --cov` (46, 95.29% Python 3.12) + PG (6) + E2E (10) | 62 tests, 95.29% cov, 0 errs | Verified |
